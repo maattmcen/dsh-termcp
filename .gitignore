@@ -1,0 +1,6 @@
+node_modules/
+*.tgz
+
+# Working notes: measurements taken in one session, kept for the termcp report.
+# Not part of the plugin — the durable conclusions live in TEST.md and DESIGN.md.
+REPORT-*.md

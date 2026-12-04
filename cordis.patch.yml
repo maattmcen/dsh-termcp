@@ -1,0 +1,30 @@
+# dsh-termcp as a profile layer. `dsh plugin --profile web add dsh-termcp` installs
+# this package and appends it to dsh.profile.bundles, which applies this patch after
+# the base and web layers.
+#
+# The plugin config is termcp's own daemon flags; change them here (or override this
+# row from the profile's cordis.patch.yml, which is applied later and wins):
+#   config:
+#     host: 127.0.0.1
+#     port: 18765
+#     args: []          # anything else for `termcp daemon stdio`, e.g. [--disable-auth]
+#
+# `bridge` is how a mounted plugin's tools reach the model. They are collected instead of
+# registered in dsh's tool list, served as an MCP endpoint, and mounted in termcp as the
+# extension `dsh-bridge` — so the model reaches them through `term`, and dsh's own tool
+# list stays one tool wide however many plugins are mounted.
+#
+#   mode: stdio   termcp runs the relay as a child. No listening port, so it also works
+#                 in a headless boot where there is no dsh web server. The default.
+#   mode: http    termcp dials the endpoint. No second process, and the only shape that
+#                 works when termcp is on another machine — set `url` to an address that
+#                 machine can reach, and put a token in front of it.
+#   mode: off     mount plugins for their behaviour and expose none of their tools.
+#
+#     bridge:
+#       mode: stdio
+#       port: 0         # the endpoint's port; 0 lets the OS choose
+#       name: dsh-bridge
+- insert:
+    - id: termcp
+      name: dsh-termcp

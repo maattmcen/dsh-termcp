@@ -1,0 +1,80 @@
+{
+  "name": "dsh-termcp",
+  "version": "0.0.1",
+  "description": "DeepSeek Harness plugin: termcp as native dsh tools, with extension events routed into named sessions.",
+  "license": "MIT",
+  "type": "module",
+  "main": "index.mjs",
+  "files": [
+    "index.mjs",
+    "mcp.mjs",
+    "events.mjs",
+    "scenes.mjs",
+    "sessions.mjs",
+    "bridge.mjs",
+    "bridge-server.mjs",
+    "bridge-stdio.mjs",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md",
+    "TEST.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-settings-plugins",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ],
+      "platform": "web"
+    }
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "termcp",
+    "terminal",
+    "ssh",
+    "mcp"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/open-mcp-ai/dsh-termcp.git"
+  },
+  "homepage": "https://github.com/open-mcp-ai/dsh-termcp#readme",
+  "bugs": "https://github.com/open-mcp-ai/dsh-termcp/issues",
+  "scripts": {
+    "test": "node test-scenes.mjs && node test-events.mjs && node test-sessions.mjs && node test-mcp.mjs && node test-host.mjs && node test-client.mjs && node test-bridge.mjs",
+    "probe": "node probe/run.mjs",
+    "probe:uplink": "node probe/uplink.mjs",
+    "probe:rpc": "bash probe/rpc-setup.sh && node probe/rpc-wire.mjs",
+    "probe:rpc:fresh": "bash probe/rpc-setup.sh && termcp daemon stop && termcp daemon start && sleep 12 && node probe/rpc-wire.mjs",
+    "probe:bridge": "node probe/bridge-run.mjs",
+    "probe:ext": "node probe/late-ext.mjs && node probe/create-ext.mjs && node probe/dup-ext.mjs",
+    "probe:http": "node probe/http-run.mjs",
+    "probe:remote": "node probe/remote-run.mjs",
+    "probe:scene": "node probe/scene-run.mjs",
+    "probe:scenes": "node probe/remote-scenes.mjs",
+    "probe:events": "node probe/event-driven.mjs",
+    "panel": "node render-panel.mjs"
+  },
+  "dependencies": {
+    "@open-mcp-ai/termcp": "^0.0.5",
+    "smol-toml": "^1.9.1"
+  },
+  "exports": {
+    ".": "./index.mjs",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  }
+}
