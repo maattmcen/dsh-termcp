@@ -17,6 +17,10 @@ dsh plugin --profile web add dsh-termcp
 
 重启 `dsh web` 生效。卸载：`dsh plugin --profile web remove dsh-termcp`。
 
+关掉 term 网页不会关闭 DSH 的 MCP 管道。管道意外断开时，面板会取消连接和订阅标记，
+插件会自动重新握手、订阅并挂载工具；连续失败的重试间隔从 1 秒逐步延长到 30 秒。
+已经发出但没收到回复的命令不会重放。daemon 的无人连接退出时间仍由 `--idle-timeout` 控制。
+
 ## 模型得到什么
 
 一个工具：`term`。收一行 termcp DSL（`cmd`），返回这一行读到的内容。

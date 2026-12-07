@@ -27,6 +27,7 @@ export class McpStdio {
   #buf = ''
   #closed = false
   #notify
+  #onClose
 
   /**
    * @param {object} options
@@ -36,13 +37,16 @@ export class McpStdio {
    * @param {string} [options.cwd]
    * @param {(note: {method: string, params?: unknown}) => void} [options.onNotification]
    *   called for every server-initiated frame; errors it throws are ignored
+   * @param {(reason: string) => void} [options.onClose] called once, including on local close
    */
-  constructor({ command, args, env, cwd, onNotification }) {
+  constructor({ command, args, env, cwd, onNotification, onClose }) {
+    this.#onClose = onClose
     this.#notify = onNotification
     this.#child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env, cwd })
 
     this.#child.stdout.setEncoding('utf8')
     this.#child.stdout.on('data', (chunk) => this.#read(chunk))
+    this.#child.stdout.on('end', () => this.#die('termcp closed its output'))
 
     // STDIN CAN DIE UNDER US, AND ITS ERROR EVENT IS FATAL IF NOBODY LISTENS. An endpoint
     // that refuses the connection exits immediately, and the next frame written to the
@@ -214,6 +218,7 @@ export class McpStdio {
     const waiters = [...this.#pending.values()]
     this.#pending.clear()
     for (const waiter of waiters) waiter.reject(new Error(reason))
+    this.#onClose?.(reason)
   }
 
   #log(text) {

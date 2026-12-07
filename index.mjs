@@ -44,6 +44,9 @@ const WRAPPER = require.resolve('@open-mcp-ai/termcp/bin/termcp.js')
 
 const DEFAULT_HOST = '127.0.0.1'
 const DEFAULT_PORT = 18765
+// Cordis reuses the fiber on restart. Carry backoff across short-lived bridges,
+// but not across distinct plugin installations.
+const retryDelay = new WeakMap()
 // Where termcp keeps its extensions, and therefore where a dsh half is looked for.
 const fwd = (p) => p.split(String.fromCharCode(92)).join('/')
 const BRIDGE_RELAY = join(dirname(fileURLToPath(import.meta.url)), 'bridge-stdio.mjs')
@@ -281,21 +284,44 @@ export function apply(ctx, config = {}) {
     )
   })
 
+  const fiber = ctx.fiber
+  let disposed = false
+  let retryTimer
+  let connectedAt
   const client = new McpStdio({
     command: process.execPath,
     args: termcpArgv({ endpoint: config.endpoint, host, port, args: config.args }),
     onNotification: (note) => receive(ctx, note, { resync: () => resync(), router, get scenes() { return scenes }, warn }),
+    onClose(reason) {
+      connected = subscribed = false
+      if (disposed) return
+      const stable = connectedAt !== undefined && Date.now() - connectedAt >= 30_000
+      const delay = stable ? 1000 : (retryDelay.get(fiber) ?? 1000)
+      retryDelay.set(fiber, Math.min(delay * 2, 30_000))
+      warn(`disconnected: ${reason}; reconnecting in ${delay} ms`)
+      // Recreate all connection-owned effects: the subscription, tool, mounts and
+      // reverse bridge belong to the old session. Never replay an in-flight call.
+      retryTimer = setTimeout(() => {
+        if (!disposed) void fiber.restart().catch((err) => warn(`restart failed: ${err.message}`))
+      }, delay)
+      retryTimer.unref?.()
+    },
   })
 
   // The connection is an effect: disposing this plugin closes the child, and with it
   // every registration made from this client. Nothing survives an unload.
-  ctx.effect(() => () => client.close(), 'dsh-termcp.connection')
+  ctx.effect(() => () => {
+    disposed = true
+    clearTimeout(retryTimer)
+    client.close()
+  }, 'dsh-termcp.connection')
 
   // ONE PROMISE FOR THE HANDSHAKE, awaited by the tool, the mount pass and the
   // subscription so none of them runs against an uninitialized server.
   const ready = (async () => {
     const init = await client.start()
-    connected = true
+    connected = client.alive
+    connectedAt = Date.now()
     log(`connected to ${init.serverInfo?.name ?? 'termcp'} ${init.serverInfo?.version ?? ''}`.trim())
     return init
   })()
@@ -312,6 +338,7 @@ export function apply(ctx, config = {}) {
     const tick = async () => {
       try {
         await ready
+        if (!client.alive) return
         await reconcile(ctx, client, mounted, inlineScenes, { roots, remote, nudged, seen }, { log, warn, see: (list) => { scenes = list }, bridged })
       } catch (err) {
         warn(`mount pass failed: ${err?.message ?? err}`)
@@ -366,7 +393,7 @@ export function apply(ctx, config = {}) {
         .then(() =>
           client.request('termcp/subscribe', { ext: '*' }).then(
             (r) => {
-              subscribed = true
+              subscribed = client.alive
               log(`subscribed to ${JSON.stringify(r?.subscribed ?? [])}`)
             },
             (err) => warn(`subscribe failed: ${err.message}`),
@@ -456,7 +483,6 @@ export function apply(ctx, config = {}) {
         // A RESTART IS THE NORMAL CASE. termcp outlives dsh, so on the second start the
         // extension already exists and its relay points at an endpoint that is gone.
         // `create ext` answers 409 for a taken name, so the stale one goes first.
-        const mounted = []
         // EVERY NAME THIS BRIDGE COULD HAVE USED, because the previous run may have been
         // configured differently: switching `both` to `http` leaves the stdio half behind,
         // `resident` so it never goes away, holding a relay into a dead endpoint. A
@@ -493,10 +519,9 @@ export function apply(ctx, config = {}) {
             const dialled = await client.call(TERM_TOOL, { cmd: `open ext ${extName}` })
             if (dialled?.isError) throw new Error(String(dialled.content?.[0]?.text ?? 'open ext failed').split('\n').slice(0, 3).join(' '))
           }
-          mounted.push(extName)
         }
-        report({ extensions: mounted })
-        log(`mounted ${mounted.join(', ')} in termcp (${wanted.join('+')})`)
+        report({ extensions: extNames })
+        log(`mounted ${extNames.join(', ')} in termcp (${wanted.join('+')})`)
         report({ state: 'mounted' })
 
         // THE BRIDGE'S OWN EXTENSION CAN DIE, and nothing announces it. Its relay is a
@@ -512,9 +537,10 @@ export function apply(ctx, config = {}) {
         health = setInterval(() => void checkHealth(), HEALTH_INTERVAL_MS)
       }
 
+      const extNames = wanted.map((transport) => wanted.length > 1 ? `${name}-${transport}` : name)
       const checkHealth = async () => {
-        if (stopped || !mounted.length) return
-        for (const extName of mounted) {
+        if (stopped || !client.alive) return
+        for (const extName of extNames) {
           try {
             const body = termBody(await runTerm(client, `get ext ${extName}`))
             if (!/"alive":\s*false/.test(body)) continue
@@ -541,17 +567,24 @@ export function apply(ctx, config = {}) {
         stopped = true
         clearInterval(health)
         report({ state: 'stopped' })
-        void endpoint?.close?.().catch(() => {})
+        const closing = endpoint?.close?.().catch(() => {})
         // The extensions are `resident`, so leaving them behind would leave termcp holding
         // a relay into nothing.
         for (const extName of [name, ...wanted.map((t) => `${name}-${t}`)]) {
           void client.call(TERM_TOOL, { cmd: `rm ext ${extName}` }).catch(() => {})
         }
+        return closing
       }
     }, 'dsh-termcp.bridge')
   }
 
-  return ready
+  // Let Cordis finish loading even on an initial transport outage: marking the
+  // fiber failed would dispose the recovery timer. Tool calls still await the
+  // original (rejecting) handshake.
+  return ready.catch((err) => {
+    warn(`handshake failed: ${err.message}`)
+    client.close()
+  })
 }
 
 /**
@@ -844,6 +877,7 @@ async function readLocalManifests(root, warn) {
  */
 async function reconcile(ctx, client, mounted, inline, { roots, remote, nudged, seen }, { log, warn, see, bridged }) {
   const current = await loadScenes(client, inline, { roots, remote, nudged, seen }, warn)
+  if (!client.alive) return // this pass may belong to the fiber being replaced
   see(current)
 
   // NOTHING HERE ASKS TERMCP WHETHER AN EXTENSION IS ALIVE, and that is deliberate. A dead
@@ -879,6 +913,7 @@ async function reconcile(ctx, client, mounted, inline, { roots, remote, nudged, 
     mounted.set(name, entry)
     try {
       const plugin = await importModule(name)
+      if (!client.alive) return
       // The bridge: real ctx, one service redirected.
       entry.fiber = mountCollecting(ctx, plugin, wantIt.config, bridged, { log, owner: name })
       // THE SCENE WENT AWAY WHILE IT IMPORTED. Another pass unmounted it by deleting the

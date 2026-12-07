@@ -54,7 +54,7 @@
   "homepage": "https://github.com/open-mcp-ai/dsh-termcp#readme",
   "bugs": "https://github.com/open-mcp-ai/dsh-termcp/issues",
   "scripts": {
-    "test": "node test-scenes.mjs && node test-events.mjs && node test-sessions.mjs && node test-mcp.mjs && node test-host.mjs && node test-client.mjs && node test-bridge.mjs",
+    "test": "node test-scenes.mjs && node test-events.mjs && node test-sessions.mjs && node test-reconnect.mjs && node test-mcp.mjs && node test-host.mjs && node test-client.mjs && node test-bridge.mjs",
     "probe": "node probe/run.mjs",
     "probe:uplink": "node probe/uplink.mjs",
     "probe:rpc": "bash probe/rpc-setup.sh && node probe/rpc-wire.mjs",
